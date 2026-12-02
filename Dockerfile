@@ -15,5 +15,5 @@ RUN if [ -d "/app_build/dist" ]; then cp -r /app_build/dist/* /usr/share/nginx/h
     elif [ -d "/app_build/build" ]; then cp -r /app_build/build/* /usr/share/nginx/html/; fi \
     && rm -rf /app_build
 
-EXPOSE 3000
+EXPOSE 80
 CMD ["nginx", "-g", "daemon off;"]
