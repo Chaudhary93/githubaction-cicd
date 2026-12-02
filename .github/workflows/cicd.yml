@@ -94,4 +94,4 @@ jobs:
           docker rm react-app-container || true
 
           # Start fresh container mapped to localhost:8080
-          docker run -d --name react-app-container -p 8080:4173 --restart unless-stopped $IMAGE_REPO
+          docker run -d --name react-app-container -p 8080:80 --restart unless-stopped $IMAGE_REPO
