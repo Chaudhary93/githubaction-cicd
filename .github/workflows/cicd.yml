@@ -1,0 +1,97 @@
+name: React Docker CI/CD Pipeline (Self-Hosted WSL)
+
+on:
+  push:
+    branches:
+      - main
+
+env:
+  IMAGE_NAME: react-cicd-app
+
+jobs:
+  # ====================================================
+  # JOB 1: INSTALL, LINT, SECURITY SCAN & UNIT TESTS
+  # ====================================================
+  test_and_scan:
+    name: 1. Test & Code Scan
+    runs-on: self-hosted
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Run Linter (Code Quality Scan)
+        run: npm run lint --if-present
+
+      - name: Run Security Vulnerability Audit
+        run: npm audit --audit-level=high || true
+
+      - name: Run Unit Tests
+        run: npm test -- --watchAll=false --passWithNoTests
+        env:
+          CI: true
+
+  # ====================================================
+  # JOB 2: BUILD DOCKER IMAGE & PUSH TO DOCKER HUB
+  # ====================================================
+  docker_build_push:
+    name: 2. Build & Push Docker Image
+    needs: test_and_scan
+    runs-on: self-hosted
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Build and Push Docker Image
+        run: |
+          IMAGE_REPO="${{ secrets.DOCKER_USERNAME }}/${{ env.IMAGE_NAME }}"
+          SHORT_SHA=$(echo ${{ github.sha }} | cut -c1-7)
+
+          # Build image with both 'latest' and commit-SHA tags
+          docker build -t $IMAGE_REPO:latest -t $IMAGE_REPO:$SHORT_SHA .
+
+          # Push both tags to Docker Hub
+          docker push $IMAGE_REPO:latest
+          docker push $IMAGE_REPO:$SHORT_SHA
+
+      - name: Scan Docker Image with Trivy (Optional Container Scan)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:latest image --severity HIGH,CRITICAL --exit-code 0 \
+            ${{ secrets.DOCKER_USERNAME }}/${{ env.IMAGE_NAME }}:latest
+
+  # ====================================================
+  # JOB 3: DEPLOY DOCKER CONTAINER ON LOCAL WSL
+  # ====================================================
+  deploy_container:
+    name: 3. Deploy Container on WSL
+    needs: docker_build_push
+    runs-on: self-hosted
+
+    steps:
+      - name: Pull Latest Image & Run Container Locally
+        run: |
+          IMAGE_REPO="${{ secrets.DOCKER_USERNAME }}/${{ env.IMAGE_NAME }}:latest"
+
+          # Stop and remove existing container if already running
+          docker stop react-app-container || true
+          docker rm react-app-container || true
+
+          # Start fresh container mapped to localhost:8080
+          docker run -d --name react-app-container -p 8080:4173 --restart unless-stopped $IMAGE_REPO
